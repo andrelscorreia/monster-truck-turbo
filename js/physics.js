@@ -328,9 +328,9 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     fx += fwdX * driveAcc;
     fz += fwdZ * driveAcc;
 
-    // Extra vertical upward kicker pop on short steep dirt ramps so jumps soar through Stunt Rings
+    // Extra vertical upward kicker pop on short steep dirt ramps so jumps soar through Stunt Rings with clean flip hangtime
     if (curSurf.slope > 0.22 && vFwd > 7 && slopeFwdDot < -0.12) {
-      fy += wantNitro ? 14.5 : 8.5;
+      fy += wantNitro ? 17.5 : 10.5;
     }
 
     // Lateral tire grip
@@ -349,9 +349,11 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     const targetYawVel = -steerCmd * 2.55 * steerSign * speedYawBoost;
     state.yawVel += (targetYawVel - state.yawVel) * Math.min(1, dt * 11);
 
-    // Subtle natural body lean in turns on 4 wheels (NEVER forces 2-wheel balance on normal turns!)
-    const speedTurnLean = clamp(vFwd / 24, -0.4, 1.0);
-    rollTorque -= steerCmd * speedTurnLean * 5.8;
+    // Subtle natural body lean in turns ONLY when all 4 sides are on dirt (never props truck sideways!)
+    if (leftGrounded && rightGrounded) {
+      const speedTurnLean = clamp(vFwd / 24, -0.4, 1.0);
+      rollTorque -= steerCmd * speedTurnLean * 4.8;
+    }
   } else {
     if (wantNitro) {
       fx += fwdX * 4.5;
@@ -363,25 +365,28 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
 
   // --- Pure Skill-Based Direct Balance Torque (ZERO Auto-Lock!) ---
   const sens = clamp(balanceSensitivity, 0.5, 1.8) * spec.balanceCtrl;
+  const rollAbsNow = Math.abs(normAngle(state.roll));
 
   if (anyGrounded) {
     // Direct pitch control (Q/E): lifts smoothly off 4 wheels; human-friendly ~46° balance zone, or capota if held!
     pitchTorque += pitchCmd * 22.5 * sens;
     pitchTorque -= state.pitchVel * (state.rearGrounded !== state.frontGrounded ? 5.2 : 4.2);
 
-    // Direct lateral roll control (J/L) + bicycle steering control when up on 2 side wheels!
+    // Direct lateral roll control (J/L) + bicycle steering control ONLY inside 2-wheel rideable zone (<60°)
     rollTorque += rollCmd * 23.0 * sens;
-    if (leftGrounded !== rightGrounded) {
-      const bikeCtrl = clamp(Math.abs(vFwd) / 10, 0.4, 1.35) * steerCmd * (vFwd < -1 ? -1 : 1);
-      rollTorque -= bikeCtrl * 12.5 * sens;
-      rollTorque -= state.rollVel * 5.2;
+    if (leftGrounded !== rightGrounded && rollAbsNow < 1.05) {
+      const bikeFade = clamp(1 - Math.max(0, rollAbsNow - 0.78) / 0.27, 0, 1);
+      const bikeCtrl = clamp(Math.abs(vFwd) / 10, 0.35, 1.25) * steerCmd * (vFwd < -1 ? -1 : 1);
+      rollTorque -= bikeCtrl * 9.5 * sens * bikeFade;
+      rollTorque -= state.rollVel * 4.4;
     } else {
-      rollTorque -= state.rollVel * 4.5;
+      rollTorque -= state.rollVel * (leftGrounded !== rightGrounded ? 2.2 : 4.5);
     }
   } else {
     // High airborne or resting/rocking upside down on roof
-    pitchTorque += pitchCmd * 15.0 * sens - state.pitchVel * 1.4;
-    rollTorque += rollCmd * 15.0 * sens - state.rollVel * 1.4;
+    const inAirHigh = state.airborne && state.airTime > 0.08;
+    pitchTorque += pitchCmd * (inAirHigh ? 23.0 : 14.5) * sens - state.pitchVel * (inAirHigh ? 0.9 : 1.5);
+    rollTorque += rollCmd * (inAirHigh ? 19.0 : 14.5) * sens - state.rollVel * 1.4;
   }
 
   // Integrate linear & angular motion
@@ -391,8 +396,8 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   state.vx *= 1 - 0.04 * dt;
   state.vz *= 1 - 0.04 * dt;
 
-  state.pitchVel = clamp(state.pitchVel + pitchTorque * dt, -7.8, 7.8);
-  state.rollVel = clamp(state.rollVel + rollTorque * dt, -6.8, 6.8);
+  state.pitchVel = clamp(state.pitchVel + pitchTorque * dt, -9.2, 9.2);
+  state.rollVel = clamp(state.rollVel + rollTorque * dt, -7.2, 7.2);
 
   state.x += state.vx * dt;
   state.y += state.vy * dt;
