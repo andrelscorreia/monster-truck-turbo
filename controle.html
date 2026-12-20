@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Controle Monster Truck Turbo</title>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        background: #0b1220;
+        color: #f8fafc;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      .shell {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 12px 16px;
+        background: radial-gradient(circle at 50% 0%, #1e293b 0%, #0b1220 75%);
+      }
+      .top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .status-text {
+        font-size: 13px;
+        font-weight: 700;
+        color: #facc15;
+      }
+      .top-actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .util-btn {
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #fff;
+        border-radius: 8px;
+        padding: 7px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .pad-area {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 8px 0;
+      }
+      .left-col,
+      .right-col {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .ctrl-btn {
+        min-width: 78px;
+        min-height: 70px;
+        border-radius: 16px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+        background: rgba(15, 23, 42, 0.9);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        flex-shrink: 0;
+      }
+      .ctrl-btn.active {
+        transform: scale(0.95);
+        filter: brightness(1.25);
+      }
+      .btn-gas {
+        min-width: 96px;
+        min-height: 92px;
+        background: #f59e0b;
+        color: #0b1220;
+        border-color: #fde68a;
+        font-size: 18px;
+      }
+      .btn-brake {
+        min-width: 78px;
+        min-height: 82px;
+        background: #7f1d1d;
+        border-color: #f87171;
+      }
+      .btn-nitro {
+        min-width: 170px;
+        min-height: 54px;
+        background: #0284c7;
+        border-color: #7dd3fc;
+      }
+      .btn-wheelie {
+        background: rgba(245, 158, 11, 0.25);
+        border-color: #f59e0b;
+        color: #fde68a;
+      }
+      .btn-moon {
+        background: rgba(56, 189, 248, 0.25);
+        border-color: #38bdf8;
+        color: #bae6fd;
+      }
+      .rotate-msg {
+        text-align: center;
+        font-size: 11px;
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="top-bar">
+        <span id="status-text" class="status-text">Conectando...</span>
+        <div class="top-actions">
+          <button type="button" class="util-btn" id="btn-start">Entrar Arena</button>
+          <button type="button" class="util-btn" id="btn-upright">Desvirar</button>
+          <button type="button" class="util-btn" id="btn-cam">Câmera</button>
+          <button type="button" class="util-btn" id="btn-pause">Pausa</button>
+          <button type="button" class="util-btn" id="btn-fs">Tela Cheia</button>
+        </div>
+      </div>
+
+      <div class="pad-area">
+        <div class="left-col">
+          <div class="row">
+            <button type="button" class="ctrl-btn btn-wheelie" id="b-wheelie">EMPINAR<br />(Trás)</button>
+            <button type="button" class="ctrl-btn btn-moon" id="b-moon">INVERTIDA<br />(Frente)</button>
+          </div>
+          <div class="row">
+            <button type="button" class="ctrl-btn" id="b-left">◄ ESQ</button>
+            <button type="button" class="ctrl-btn" id="b-right">DIR ►</button>
+          </div>
+        </div>
+
+        <div class="right-col" style="align-items: flex-end">
+          <button type="button" class="ctrl-btn btn-nitro" id="b-nitro">NITRO TURBO (3s)</button>
+          <div class="row">
+            <button type="button" class="ctrl-btn btn-brake" id="b-brake">FREIO<br />RÉ</button>
+            <button type="button" class="ctrl-btn btn-gas" id="b-gas">GÁS</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rotate-msg">Monster Truck Turbo · Vire o celular na horizontal para melhor pegada</div>
+    </div>
+
+    <script>
+      // Anti-zoom absoluto contra duplo toque e pinça
+      document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener(
+        'touchmove',
+        (e) => {
+          if (e.touches && e.touches.length > 1) e.preventDefault();
+        },
+        { passive: false }
+      );
+      let lastTouchEnd = 0;
+      document.addEventListener(
+        'touchend',
+        (e) => {
+          const now = Date.now();
+          if (now - lastTouchEnd <= 320) e.preventDefault();
+          lastTouchEnd = now;
+        },
+        { passive: false }
+      );
+
+      const sala = new URLSearchParams(window.location.search).get('sala') || '';
+      const statusEl = document.getElementById('status-text');
+      const inputState = { throttle: 0, brake: 0, steer: 0, pitch: 0, nitro: false };
+      let conn = null;
+
+      function sendInput() {
+        if (conn && conn.open) {
+          conn.send({ type: 'input', ...inputState });
+        }
+      }
+      function sendAction(action) {
+        if (conn && conn.open) {
+          conn.send({ type: 'action', action });
+        }
+      }
+
+      if (window.Peer && sala) {
+        const peer = new window.Peer();
+        peer.on('open', () => {
+          conn = peer.connect('monsterturbo-' + sala, { reliable: true });
+          conn.on('open', () => {
+            statusEl.textContent = 'Conectado · Sala ' + sala;
+          });
+          conn.on('close', () => {
+            statusEl.textContent = 'Desconectado';
+          });
+        });
+      } else {
+        statusEl.textContent = 'Abra via QR Code';
+      }
+
+      function bindBtn(id, field, onVal, offVal) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          el.setPointerCapture(e.pointerId);
+          el.classList.add('active');
+          inputState[field] = onVal;
+          sendInput();
+        });
+        const release = () => {
+          el.classList.remove('active');
+          inputState[field] = offVal;
+          sendInput();
+        };
+        el.addEventListener('pointerup', release);
+        el.addEventListener('pointercancel', release);
+      }
+
+      bindBtn('b-left', 'steer', -1, 0);
+      bindBtn('b-right', 'steer', 1, 0);
+      bindBtn('b-wheelie', 'pitch', 1, 0);
+      bindBtn('b-moon', 'pitch', -1, 0);
+      bindBtn('b-gas', 'throttle', 1, 0);
+      bindBtn('b-brake', 'brake', 1, 0);
+      bindBtn('b-nitro', 'nitro', true, false);
+
+      document.getElementById('btn-start').addEventListener('click', () => sendAction('start'));
+      document.getElementById('btn-upright').addEventListener('click', () => sendAction('upright'));
+      document.getElementById('btn-cam').addEventListener('click', () => sendAction('camera'));
+      document.getElementById('btn-pause').addEventListener('click', () => sendAction('pause'));
+      document.getElementById('btn-fs').addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+    </script>
+  </body>
+</html>

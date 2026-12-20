@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Monster Truck Turbo · Arena 3D</title>
+    <meta
+      name="description"
+      content="Monster Truck Turbo: arena 3D livre com suspensão de molas aparentes, carros esmagados, empinada traseira, invertida frontal e controle por celular."
+    />
+    <meta property="og:title" content="Monster Truck Turbo · Arena 3D" />
+    <meta
+      property="og:description"
+      content="Arena 3D livre com Monster Trucks, molas aparentes, equilíbrio nas rodas da frente ou atrás e ajuste de gráficos para TV."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b1220;
+        color: #f8fafc;
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+        touch-action: none;
+      }
+      #canvas-mount {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+      }
+      .hud-layer {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        pointer-events: none;
+      }
+      .interactive {
+        pointer-events: auto;
+      }
+      .hidden {
+        display: none !important;
+      }
+
+      /* Top HUD */
+      .top-hud {
+        position: fixed;
+        top: 14px;
+        left: 16px;
+        right: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .hud-box {
+        background: rgba(11, 18, 32, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 10px;
+        padding: 8px 14px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .hud-label {
+        font-size: 11px;
+        color: #94a3b8;
+        display: block;
+      }
+      .hud-num {
+        font-family: 'JetBrains Mono', monospace;
+        font-variant-numeric: tabular-nums;
+        font-size: 20px;
+        font-weight: 700;
+        color: #fff;
+      }
+      .hud-mult {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 22px;
+        font-weight: 900;
+        color: #facc15;
+      }
+      .nitro-bar-outer {
+        width: 96px;
+        height: 8px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+        margin-top: 4px;
+      }
+      .nitro-bar-fill {
+        height: 100%;
+        width: 100%;
+        background: linear-gradient(90deg, #0284c7, #38bdf8);
+        transition: width 0.08s linear;
+      }
+
+      /* Callouts & Balance Indicator */
+      .center-callouts {
+        position: fixed;
+        top: 76px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      .callout-badge {
+        padding: 8px 20px;
+        border-radius: 10px;
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 28px;
+        font-weight: 900;
+        letter-spacing: 0.03em;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+      }
+      .tone-amber {
+        background: #f59e0b;
+        color: #0b1220;
+      }
+      .tone-green {
+        background: #22c55e;
+        color: #052e16;
+      }
+      .tone-cyan {
+        background: #38bdf8;
+        color: #082f49;
+      }
+      .balance-pill {
+        padding: 6px 14px;
+        border-radius: 8px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 13px;
+        font-weight: 700;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      .balance-pill.rear {
+        background: rgba(245, 158, 11, 0.9);
+        color: #0b1220;
+      }
+      .balance-pill.front {
+        background: rgba(56, 189, 248, 0.92);
+        color: #082f49;
+      }
+
+      /* Lobby Card */
+      .overlay-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(8, 13, 24, 0.65);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+      }
+      .lobby-card {
+        width: 100%;
+        max-width: 1020px;
+        max-height: 92vh;
+        overflow-y: auto;
+        background: rgba(13, 21, 38, 0.93);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 18px;
+        padding: 24px 28px;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
+      }
+      .lobby-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding-bottom: 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .lobby-title {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 38px;
+        font-weight: 900;
+        line-height: 1;
+        color: #ffffff;
+      }
+      .lobby-sub {
+        font-size: 13px;
+        color: #94a3b8;
+        margin-top: 4px;
+      }
+      .lobby-grid {
+        display: grid;
+        grid-template-columns: 280px 1fr;
+        gap: 24px;
+        margin-top: 18px;
+      }
+      @media (max-width: 820px) {
+        .lobby-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .qr-box {
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        padding: 18px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .qr-frame {
+        background: #fff;
+        padding: 10px;
+        border-radius: 10px;
+        display: inline-flex;
+      }
+      .room-code {
+        margin-top: 10px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        color: #facc15;
+      }
+      .qr-actions {
+        margin-top: 10px;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .link-btn {
+        font-size: 12px;
+        font-weight: 600;
+        color: #93c5fd;
+        background: rgba(37, 99, 235, 0.18);
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        border-radius: 8px;
+        padding: 6px 11px;
+        text-decoration: none;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      /* Truck Selector */
+      .truck-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      @media (max-width: 560px) {
+        .truck-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .truck-card {
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 12px;
+        padding: 12px 14px;
+        text-align: left;
+        cursor: pointer;
+        color: #fff;
+        transition: border-color 0.15s, background 0.15s;
+      }
+      .truck-card.active {
+        border-color: #f59e0b;
+        background: rgba(245, 158, 11, 0.14);
+      }
+      .truck-swatch-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .truck-swatch {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 2px solid;
+        flex-shrink: 0;
+      }
+      .truck-name {
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 19px;
+        font-weight: 800;
+      }
+      .truck-sub {
+        font-size: 12px;
+        color: #94a3b8;
+        margin-top: 4px;
+      }
+
+      .controls-guide {
+        margin-top: 14px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 12px;
+        color: #cbd5e1;
+        line-height: 1.5;
+      }
+      .options-row {
+        margin-top: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .seg-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .seg-label {
+        font-size: 12px;
+        font-weight: 700;
+        color: #cbd5e1;
+        min-width: 76px;
+      }
+      .seg-btn {
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #cbd5e1;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .seg-btn.active {
+        background: #f59e0b;
+        color: #0b1220;
+        border-color: #f59e0b;
+      }
+      .primary-btn {
+        background: #f59e0b;
+        color: #0b1220;
+        border: none;
+        border-radius: 12px;
+        padding: 13px 26px;
+        font-family: 'Barlow Condensed', sans-serif;
+        font-size: 22px;
+        font-weight: 900;
+        letter-spacing: 0.02em;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .primary-btn:hover {
+        background: #fbbf24;
+      }
+      .secondary-btn {
+        background: rgba(30, 41, 59, 0.92);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 10px;
+        padding: 10px 18px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* Bottom Dock */
+      .bottom-dock {
+        position: fixed;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        justify-content: center;
+        background: rgba(11, 18, 32, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 10px;
+        padding: 6px 12px;
+        max-width: 96vw;
+      }
+      .dock-btn {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f8fafc;
+        border-radius: 6px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .desktop-hint {
+        position: fixed;
+        bottom: 54px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(11, 18, 32, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 8px;
+        padding: 5px 12px;
+        font-size: 11px;
+        color: #cbd5e1;
+        white-space: nowrap;
+      }
+
+      /* Mobile Touch Controls */
+      .touch-controls {
+        position: fixed;
+        left: 14px;
+        right: 14px;
+        bottom: 58px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      .touch-cluster {
+        pointer-events: auto;
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+      }
+      .tc-col {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .tc-btn {
+        min-width: 62px;
+        min-height: 54px;
+        padding: 8px 10px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(11, 18, 32, 0.82);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      .tc-btn.gas {
+        min-width: 76px;
+        min-height: 76px;
+        background: #f59e0b;
+        color: #0b1220;
+        border-color: #fbbf24;
+      }
+      .tc-btn.nitro {
+        background: rgba(14, 165, 233, 0.35);
+        border-color: #38bdf8;
+        color: #bae6fd;
+      }
+      .tc-btn.brake {
+        background: rgba(239, 68, 68, 0.28);
+        border-color: #f87171;
+        color: #fecaca;
+      }
+      .tc-btn.wheelie {
+        background: rgba(245, 158, 11, 0.26);
+        border-color: #f59e0b;
+        color: #fde68a;
+      }
+      .tc-btn.moon {
+        background: rgba(56, 189, 248, 0.26);
+        border-color: #38bdf8;
+        color: #bae6fd;
+      }
+
+      /* Modals */
+      .modal-card {
+        width: 100%;
+        max-width: 440px;
+        background: rgba(13, 21, 38, 0.96);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 16px;
+        padding: 24px;
+        text-align: center;
+      }
+      .slider-row {
+        text-align: left;
+        margin-bottom: 12px;
+      }
+      .slider-head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 4px;
+      }
+      .slider-row input {
+        width: 100%;
+        accent-color: #f59e0b;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas-mount"></div>
+
+    <div class="hud-layer">
+      <!-- Top Gameplay HUD -->
+      <div id="top-hud" class="top-hud hidden">
+        <div class="hud-box">
+          <div>
+            <span class="hud-label">Pontos</span>
+            <span id="hud-score" class="hud-num">0</span>
+          </div>
+          <span id="hud-mult" class="hud-mult">×1</span>
+          <div>
+            <span class="hud-label">Modo</span>
+            <span id="hud-timer" class="hud-num" style="font-size: 16px; color: #4ade80">ARENA LIVRE</span>
+          </div>
+        </div>
+
+        <div class="hud-box">
+          <div>
+            <span class="hud-label">Velocidade</span>
+            <span class="hud-num"><span id="hud-speed">0</span> <small style="font-size: 11px; color: #94a3b8">km/h</small></span>
+          </div>
+          <div>
+            <span class="hud-label">Nitro Turbo</span>
+            <div class="nitro-bar-outer"><div id="hud-nitro-fill" class="nitro-bar-fill"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Callouts & Live Balance Status -->
+      <div class="center-callouts">
+        <div id="trick-callout" class="callout-badge tone-amber hidden"></div>
+        <div id="balance-indicator" class="balance-pill hidden"></div>
+      </div>
+
+      <!-- Desktop Key Hint -->
+      <div id="desktop-hint" class="desktop-hint hidden">
+        <strong>W/↑</strong> Gás · <strong>S/↓</strong> Freio/Ré · <strong>A/D</strong> Virar · <strong>Q</strong> Empinar (Trás) · <strong>E</strong> Invertida (Frente) · <strong>Espaço</strong> Nitro · <strong>R</strong> Desvirar
+      </div>
+
+      <!-- On-Screen Touch Controls (Mobile/Tablet) -->
+      <div id="touch-controls" class="touch-controls hidden">
+        <div class="touch-cluster">
+          <div class="tc-col">
+            <div style="display: flex; gap: 8px">
+              <button id="tc-wheelie" type="button" class="tc-btn wheelie">Empinar<br />(Trás)</button>
+              <button id="tc-moonwalk" type="button" class="tc-btn moon">Invertida<br />(Frente)</button>
+            </div>
+            <div style="display: flex; gap: 8px">
+              <button id="tc-left" type="button" class="tc-btn">◄ Esq</button>
+              <button id="tc-right" type="button" class="tc-btn">Dir ►</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="touch-cluster">
+          <button id="tc-nitro" type="button" class="tc-btn nitro">NITRO<br />3s</button>
+          <button id="tc-brake" type="button" class="tc-btn brake">FREIO<br />RÉ</button>
+          <button id="tc-gas" type="button" class="tc-btn gas">GÁS</button>
+        </div>
+      </div>
+
+      <!-- Bottom Utility Dock -->
+      <div id="bottom-dock" class="bottom-dock interactive hidden">
+        <button id="dock-upright-btn" type="button" class="dock-btn">Desvirar (R)</button>
+        <button id="dock-cam-btn" type="button" class="dock-btn">Câmera: Perto</button>
+        <button id="dock-quality-btn" type="button" class="dock-btn">Gráficos: Auto</button>
+        <button id="dock-mute-btn" type="button" class="dock-btn">Som: Ligado</button>
+        <button id="dock-fs-btn" type="button" class="dock-btn">Tela Cheia</button>
+        <button id="dock-pause-btn" type="button" class="dock-btn">Pausar / Ajustes</button>
+      </div>
+
+      <!-- Lobby Overlay -->
+      <div id="lobby-overlay" class="overlay-backdrop interactive">
+        <div class="lobby-card">
+          <div class="lobby-header">
+            <div>
+              <h1 class="lobby-title">MONSTER TRUCK TURBO</h1>
+              <p class="lobby-sub">
+                Arena 3D livre com suspensão de molas aparentes, carros para esmagar e equilíbrio nas rodas da frente ou de trás
+              </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: #94a3b8">
+              <span id="peer-status-text">Gerando QR...</span>
+              <button id="lobby-fullscreen-btn" type="button" class="link-btn">Tela Cheia</button>
+            </div>
+          </div>
+
+          <div class="lobby-grid">
+            <div class="qr-box">
+              <div id="qrcode-container" class="qr-frame"></div>
+              <div style="margin-top: 10px; font-size: 11px; color: #94a3b8; font-weight: 700">SALA DO CONTROLE</div>
+              <div id="room-code-display" class="room-code">----</div>
+              <p style="font-size: 12px; color: #cbd5e1; margin-top: 4px; line-height: 1.4">
+                Escaneie com o celular para jogar sem fio ou use o teclado / toque direto na tela.
+              </p>
+              <div class="qr-actions">
+                <a id="open-controller-link" href="controle.html" target="_blank" rel="noopener noreferrer" class="link-btn">
+                  Abrir Controle
+                </a>
+                <button id="copy-link-btn" type="button" class="link-btn">Copiar Link</button>
+              </div>
+            </div>
+
+            <div>
+              <div style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px">
+                Escolha seu Monster Truck
+              </div>
+              <div id="truck-picker" class="truck-grid"></div>
+
+              <div class="controls-guide">
+                <strong>Equilíbrio e Manobras:</strong> Segure <strong>Q</strong> (ou <strong>Z</strong>) para empinar nas rodas de trás e <strong>E</strong> (ou <strong>X</strong>) para fazer Invertida/Moonwalk nas rodas da frente! Aperte <strong>Espaço</strong> uma vez para Nitro Turbo de 3s.
+              </div>
+
+              <div class="options-row">
+                <div class="seg-row">
+                  <span class="seg-label">Modo:</span>
+                  <button type="button" class="seg-btn active" data-mode="free">Arena Livre (Sem Fim)</button>
+                  <button type="button" class="seg-btn" data-mode="show">Desafio Show 2 min</button>
+                </div>
+                <div class="seg-row">
+                  <span class="seg-label">Qualidade:</span>
+                  <button type="button" class="seg-btn active" data-quality="auto">Auto</button>
+                  <button type="button" class="seg-btn" data-quality="high">Alto</button>
+                  <button type="button" class="seg-btn" data-quality="medium">Médio</button>
+                  <button type="button" class="seg-btn" data-quality="light">Leve (TV)</button>
+                  <button type="button" class="seg-btn" data-quality="ultra">Ultra Leve</button>
+                </div>
+              </div>
+
+              <div style="margin-top: 18px; display: flex; justify-content: flex-end">
+                <button id="start-game-btn" type="button" class="primary-btn">ENTRAR NA ARENA</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause / Graphics & Display Settings Overlay -->
+      <div id="pause-overlay" class="overlay-backdrop interactive hidden">
+        <div class="modal-card">
+          <h2 style="font-family: 'Barlow Condensed', sans-serif; font-size: 34px; font-weight: 900; color: #facc15; margin-bottom: 14px">
+            PAUSADO E AJUSTES
+          </h2>
+
+          <div class="seg-row" style="justify-content: center; margin-bottom: 14px">
+            <button type="button" class="seg-btn" data-quality="auto">Auto</button>
+            <button type="button" class="seg-btn" data-quality="high">Alto</button>
+            <button type="button" class="seg-btn" data-quality="medium">Médio</button>
+            <button type="button" class="seg-btn" data-quality="light">Leve (TV)</button>
+            <button type="button" class="seg-btn" data-quality="ultra">Ultra Leve</button>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Sensibilidade Empinar / Giro</span><span id="sens-val">100%</span></div>
+            <input id="sens-slider" type="range" min="50" max="170" value="100" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Brilho</span><span id="brightness-val">100%</span></div>
+            <input id="brightness-slider" type="range" min="60" max="145" value="100" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Contraste</span><span id="contrast-val">100%</span></div>
+            <input id="contrast-slider" type="range" min="60" max="145" value="100" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Saturação</span><span id="saturation-val">100%</span></div>
+            <input id="saturation-slider" type="range" min="60" max="165" value="100" />
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 16px">
+            <button id="resume-btn" type="button" class="primary-btn" style="font-size: 18px; padding: 10px 22px">Continuar</button>
+            <button id="reset-display-btn" type="button" class="secondary-btn">Cor Padrão</button>
+            <button id="pause-restart-btn" type="button" class="secondary-btn">Reiniciar</button>
+            <button id="pause-lobby-btn" type="button" class="secondary-btn">Trocar Truck</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Show Finish Overlay -->
+      <div id="finish-overlay" class="overlay-backdrop interactive hidden">
+        <div class="modal-card">
+          <h2 style="font-family: 'Barlow Condensed', sans-serif; font-size: 38px; font-weight: 900; color: #facc15">
+            FIM DO SHOW!
+          </h2>
+          <div id="finish-score" style="font-family: 'JetBrains Mono', monospace; font-size: 40px; font-weight: 700; margin: 12px 0">
+            0
+          </div>
+          <p id="finish-stats" style="font-size: 13px; color: #cbd5e1; margin-bottom: 18px"></p>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap">
+            <button id="finish-replay-btn" type="button" class="primary-btn" style="font-size: 18px; padding: 10px 22px">
+              Jogar Novamente
+            </button>
+            <button id="finish-lobby-btn" type="button" class="secondary-btn">Escolher Truck</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module">
+      import(/* @vite-ignore */ new URL('js/main.js', document.baseURI).href).catch((err) => {
+        const el = document.getElementById('peer-status-text');
+        if (el) el.textContent = 'WebGL indisponível neste dispositivo';
+        console.error(err);
+      });
+    </script>
+  </body>
+</html>
