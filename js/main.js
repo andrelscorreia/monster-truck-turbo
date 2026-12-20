@@ -6,7 +6,8 @@ import { createContactShadowTexture } from './textures.js';
 
 const THREE = window.THREE;
 const PEER_PREFIX = 'monsterturbo-';
-const isPreviewMode = new URLSearchParams(window.location.search).get('preview') === '1';
+const urlParams = new URLSearchParams(window.location.search);
+const isPreviewMode = urlParams.get('mode') === 'preview' || urlParams.get('preview') === '1';
 
 const isSoftwareGl = (() => {
   try {
@@ -116,7 +117,7 @@ const audio = new MonsterAudio();
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 window.addEventListener('keydown', () => audio.unlock(), { once: true });
 
-if (window.location.hostname === 'localhost' || window.location.hostname.startsWith('ais-dev-')) {
+if (!isPreviewMode && (window.location.hostname === 'localhost' || window.location.hostname.startsWith('ais-dev-'))) {
   const backLink = document.createElement('a');
   backLink.href = '/?painel=1';
   backLink.textContent = '← Área de Trabalho';

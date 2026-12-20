@@ -334,7 +334,7 @@ export function buildMonsterArena(scene, maxAniso = 4) {
   }
   crowdMesh.instanceMatrix.needsUpdate = true;
   if (crowdMesh.instanceColor) crowdMesh.instanceColor.needsUpdate = true;
-  crowdMesh.computeBoundingSphere();
+  crowdMesh.frustumCulled = false;
   group.add(crowdMesh);
 
   // Stadium Light Towers + Volumetric Light Cones (toggled cleanly by graphics tier)
