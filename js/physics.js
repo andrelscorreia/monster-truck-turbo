@@ -49,13 +49,15 @@ export function createTruckPhysicsState(modelId = 'shark') {
     airPeakY: 0,
     airPitchAccum: 0,
     airFlips: 0,
-    // Balance trick tracking (Rear Wheelie & Front Moonwalk/Stoppie)
+    // Balance trick tracking (Rear Wheelie, Front Moonwalk/Stoppie, Lateral 2-Wheel Ski)
     wheelieTime: 0,
     moonwalkTime: 0,
+    sideSkiTime: 0,
     wheelieActive: false,
     moonwalkActive: false,
+    sideSkiActive: false,
     donutTime: 0,
-    lastBalanceMode: 0, // +1 rear, -1 front
+    lastBalanceMode: 0, // +1 rear, -1 front, 2 side
     carCrushCooldown: 0,
     // Nitro & Score
     nitro: 100,
@@ -71,6 +73,8 @@ export function createTruckPhysicsState(modelId = 'shark') {
     ringsTotal: 0,
     maxHeightM: 0,
     upsideDownTimer: 0,
+    capotado: false,
+    wasCapotado: false,
     rpmRatio: 0.15,
     particles: [],
   };
@@ -87,22 +91,24 @@ export function resetTruckPose(state) {
   state.pitchVel = 0;
   state.rollVel = 0;
   state.upsideDownTimer = 0;
+  state.capotado = false;
+  state.wasCapotado = false;
 }
 
 export function computeAiDemoInput(state, elapsed) {
-  // Autonomous stunt driver in the background lobby!
+  // Autonomous stunt driver in the background lobby (feathers pitch cleanly without auto-lock)
   const toCenterAngle = Math.atan2(-state.x, -state.z);
-  let diff = normAngle(toCenterAngle - state.yaw);
+  const diff = normAngle(toCenterAngle - state.yaw);
   const distFromCenter = Math.hypot(state.x, state.z);
 
-  const steer = distFromCenter > 26 ? clamp(diff * 1.4, -1, 1) : Math.sin(elapsed * 0.7) * 0.45;
+  const steer = distFromCenter > 24 ? clamp(diff * 1.4, -1, 1) : Math.sin(elapsed * 0.7) * 0.45;
   let pitchCmd = 0;
-  if (state.airborne && state.vy > 1 && state.y > 4.2 && state.airFlips === 0) {
+  if (state.airborne && state.vy > 1 && state.y > 4.0 && state.airFlips === 0) {
     pitchCmd = 1; // Backflip off central pyramid!
-  } else if (!state.airborne && Math.sin(elapsed * 0.55) > 0.55) {
-    pitchCmd = 1; // Show off rear wheelie!
-  } else if (!state.airborne && Math.sin(elapsed * 0.55) < -0.65) {
-    pitchCmd = -1; // Show off front Moonwalk / Stoppie!
+  } else if (!state.airborne && Math.sin(elapsed * 0.5) > 0.65 && state.pitch < 0.75) {
+    pitchCmd = 0.72; // Feather rear wheelie
+  } else if (!state.airborne && state.pitch > 0.9) {
+    pitchCmd = -0.6; // Save over-rotation
   }
 
   return {
@@ -110,6 +116,7 @@ export function computeAiDemoInput(state, elapsed) {
     brake: 0,
     steer,
     pitch: pitchCmd,
+    roll: 0,
     nitro: distFromCenter < 12 && !state.airborne && state.nitro > 45,
   };
 }
@@ -144,13 +151,14 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     state.nitroBurstTimer = Math.max(0, state.nitroBurstTimer - dt);
     state.nitro = Math.max(0, state.nitro - NITRO_DRAIN_PER_SEC * dt);
   } else {
-    state.nitro = Math.min(state.nitroMax, state.nitro + (state.wheelieActive || state.moonwalkActive ? 16 : 7.5) * dt);
+    state.nitro = Math.min(state.nitroMax, state.nitro + (state.wheelieActive || state.moonwalkActive || state.sideSkiActive ? 16 : 7.5) * dt);
   }
 
   const effThrottle = wantNitro ? 1.0 : clamp(input.throttle, 0, 1);
   const effBrake = clamp(input.brake, 0, 1);
   const steerCmd = clamp(input.steer, -1, 1);
   const pitchCmd = clamp(input.pitch, -1, 1); // +1 = rear wheelie / backflip, -1 = front moonwalk / stoppie
+  const rollCmd = clamp(input.roll || 0, -1, 1); // Optional direct lateral weight lean (+1 = lean left/+roll, -1 = lean right/-roll)
 
   // Forward (+Z local rotated by yaw) and Right (-X local rotated by yaw) horizontal unit vectors
   const sinY = Math.sin(state.yaw);
@@ -167,13 +175,13 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
 
   // 4 corners in chassis local space: FL(+x, +z), FR(-x, +z), RL(+x, -z), RR(-x, -z)
   const cornersLocal = [
-    { lx: halfTrack, lz: halfWB, isFront: true },
-    { lx: -halfTrack, lz: halfWB, isFront: true },
-    { lx: halfTrack, lz: -halfWB, isFront: false },
-    { lx: -halfTrack, lz: -halfWB, isFront: false },
+    { lx: halfTrack, lz: halfWB, isFront: true, isLeft: true },
+    { lx: -halfTrack, lz: halfWB, isFront: true, isLeft: false },
+    { lx: halfTrack, lz: -halfWB, isFront: false, isLeft: true },
+    { lx: -halfTrack, lz: -halfWB, isFront: false, isLeft: false },
   ];
 
-  // Transform corners using yaw, pitch (+ = nose UP -> front goes +Y, rear goes -Y), roll
+  // Transform corners using yaw, pitch (+ = nose UP -> front goes +Y, rear goes -Y), roll (+ = left +X goes UP)
   const cosP = Math.cos(state.pitch);
   const sinP = Math.sin(state.pitch);
   const cosR = Math.cos(state.roll);
@@ -187,22 +195,21 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
 
   let frontHitCount = 0;
   let rearHitCount = 0;
+  let leftHitCount = 0;
+  let rightHitCount = 0;
   let maxImpact = 0;
-  let avgNormalX = 0;
-  let avgNormalZ = 0;
   let avgSlope = 0;
 
-  const kSpring = 112 * spec.springStiff; // Soft-but-punchy big-travel monster coil springs!
-  const cDamp = 9.2 * Math.sqrt(spec.springStiff);
+  const kSpring = 118 * spec.springStiff;
+  const cDamp = 12.8 * Math.sqrt(spec.springStiff);
 
   for (let i = 0; i < 4; i++) {
     const c = cornersLocal[i];
-    // Body-local axle position before suspension travel
     const rx0 = c.lx;
     const ry0 = -restDrop;
     const rz0 = c.lz;
 
-    // Apply roll (around Z) then pitch (+pitch = nose +Z goes UP)
+    // Apply roll (around Z: +roll lifts +X left) then pitch (around X: +pitch lifts +Z front)
     const rx1 = rx0 * cosR - ry0 * sinR;
     const ry1 = rx0 * sinR + ry0 * cosR;
     const rz1 = rz0;
@@ -210,6 +217,13 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     const ry2 = ry1 * cosP + rz1 * sinP;
     const rz2 = -ry1 * sinP + rz1 * cosP;
     const rx2 = rx1;
+
+    // True contact patch lever arm relative to CoM (gives natural ~46° pitch & ~41° lateral balance points + true rollovers!)
+    const botY = -restDrop - wheelR;
+    const cRx1 = rx0 * cosR - botY * sinR;
+    const cRy1 = rx0 * sinR + botY * cosR;
+    const cRz2 = -cRy1 * sinP + rz0 * cosP;
+    const cRx2 = cRx1;
 
     // Rotate by yaw around Y into world coordinates
     const wx = state.x + rx2 * cosY + rz2 * sinY;
@@ -220,32 +234,30 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     const wheelBottom = wy - wheelR;
     const pen = surf.height - wheelBottom;
 
-    // Corner vertical velocity estimate
-    const vCornerY = state.vy + state.pitchVel * rz2 - state.rollVel * rx2;
+    const vCornerY = state.vy + state.pitchVel * rz2 + state.rollVel * rx2;
 
-    if (pen > 0 && pen < 1.55) {
+    if (pen > 0 && pen < 1.85) {
       if (c.isFront) frontHitCount++;
       else rearHitCount++;
+      if (c.isLeft) leftHitCount++;
+      else rightHitCount++;
 
-      avgNormalX += surf.nx;
-      avgNormalZ += surf.nz;
       avgSlope += surf.slope;
-
       if (vCornerY < -maxImpact) maxImpact = -vCornerY;
 
-      const forceN = Math.min(52, Math.max(0, kSpring * pen - cDamp * vCornerY));
+      const forceN = Math.min(72, Math.max(0, kSpring * pen - cDamp * vCornerY));
       fy += forceN * 0.25 * surf.ny;
       fx += forceN * 0.22 * surf.nx;
       fz += forceN * 0.22 * surf.nz;
 
-      // Pitch moment from wheel contact: gentle enough that Wheelie & Moonwalk balance cleanly
-      const momentScale = 0.20;
-      pitchTorque += (c.isFront ? 1 : -1) * forceN * momentScale;
-      rollTorque += (c.lx > 0 ? -1 : 1) * forceN * 0.20;
+      // Pure Newtonian r_contact × F torque!
+      // Below ~45° it restores toward 4 wheels; right at ~41-46° torque passes 0 (balance sweet spot); past it gravity tips to capotar!
+      pitchTorque += cRz2 * forceN * 0.105;
+      rollTorque += cRx2 * forceN * 0.125;
 
       // Anti-bottoming cushion on giant sky landings
-      if (pen > 0.72) {
-        state.y += (pen - 0.72) * 0.38;
+      if (pen > 0.75) {
+        state.y += (pen - 0.75) * 0.35;
         if (state.vy < -3) state.vy *= 0.65;
       }
 
@@ -253,7 +265,6 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
       state.cornerOffsets[i] += (targetOffset - state.cornerOffsets[i]) * Math.min(1, dt * 22);
       state.cornerComp[i] = clamp(pen / 0.75, 0, 1.25);
 
-      // Tire dirt roost particles when accelerating or sliding
       const hSpeed = Math.hypot(state.vx, state.vz);
       if ((effThrottle > 0.5 || hSpeed > 10 || Math.abs(steerCmd) > 0.6) && Math.random() < 0.22) {
         state.particles.push({
@@ -267,7 +278,6 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
         });
       }
     } else {
-      // Mid-air spring droop! The massive wheels drop down cleanly on coil springs when airborne!
       const droopTarget = -0.36;
       state.cornerOffsets[i] += (droopTarget - state.cornerOffsets[i]) * Math.min(1, dt * 9);
       state.cornerComp[i] = Math.max(-0.35, state.cornerComp[i] - dt * 6);
@@ -277,6 +287,8 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   const prevAirborne = state.airborne;
   state.frontGrounded = frontHitCount > 0;
   state.rearGrounded = rearHitCount > 0;
+  const leftGrounded = leftHitCount > 0;
+  const rightGrounded = rightHitCount > 0;
   const anyGrounded = state.frontGrounded || state.rearGrounded;
   state.airborne = !anyGrounded;
 
@@ -287,11 +299,10 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   // Smooth visual 4-wheel steering
   const targetFrontSteer = -steerCmd * 0.48;
   state.frontSteer += (targetFrontSteer - state.frontSteer) * Math.min(1, dt * 12);
-  state.rearSteer = -state.frontSteer * 0.55; // Monster Jam 4-wheel counter steer!
+  state.rearSteer = -state.frontSteer * 0.55;
 
   if (anyGrounded) {
-    // Compact top speed so arena jumps throw HIGH instead of flying out of stadium!
-    const maxSpeed = (22.5 * spec.power) + (wantNitro ? 6.5 : 0);
+    const maxSpeed = 22.5 * spec.power + (wantNitro ? 6.5 : 0);
     let driveAcc = 0;
 
     if (effThrottle > 0) {
@@ -299,50 +310,49 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
       driveAcc += effThrottle * 24.5 * spec.power * spFactor;
       if (wantNitro) driveAcc += 15.0 * spFactor + 3.5;
 
-      // Natural squat pitch torque on stomp + lift front onto rear wheels!
-      pitchTorque += effThrottle * (wantNitro ? 6.8 : 4.2);
+      // Natural squat pitch torque on stomp
+      pitchTorque += effThrottle * (wantNitro ? 6.2 : 2.8);
     }
 
     if (effBrake > 0) {
       if (vFwd > 1.8) {
         driveAcc -= effBrake * 26.0;
-        // Heavy brake weight transfer pitches nose DOWN onto front wheels!
-        pitchTorque -= effBrake * 7.5;
+        pitchTorque -= effBrake * 6.5;
       } else {
-        // Reverse (great for Monster Jam Moonwalks on front tires!)
         driveAcc -= effBrake * 13.5;
       }
     }
 
-    // Apply forward drive along surface tangent
     const curSurf = sampleArenaSurface(state.x, state.z);
     const slopeFwdDot = fwdX * curSurf.nx + fwdZ * curSurf.nz;
     fx += fwdX * driveAcc;
     fz += fwdZ * driveAcc;
 
-    // Extra vertical upward kicker pop on short steep dirt ramps so jumps soar through Stunt Rings!
+    // Extra vertical upward kicker pop on short steep dirt ramps so jumps soar through Stunt Rings
     if (curSurf.slope > 0.22 && vFwd > 7 && slopeFwdDot < -0.12) {
       fy += wantNitro ? 14.5 : 8.5;
     }
 
-    // Lateral tire grip (allows playful dirt drifting / donuts at high steer!)
+    // Lateral tire grip
     const latGrip = Math.abs(steerCmd) > 0.7 && vFwd > 9 ? 5.2 : 8.5;
     fx -= rightX * vRight * latGrip;
     fz -= rightZ * vRight * latGrip;
 
-    // Rolling drag when coasting
     if (effThrottle < 0.1 && effBrake < 0.1) {
       fx -= fwdX * vFwd * 1.1;
       fz -= fwdZ * vFwd * 1.1;
     }
 
-    // 4-wheel arena steering yaw (works even from standstill for crisp donuts!)
+    // 4-wheel arena steering yaw
     const steerSign = vFwd < -1.5 ? -1 : 1;
     const speedYawBoost = 0.65 + Math.min(1.0, Math.abs(vFwd) / 8) * 0.65;
     const targetYawVel = -steerCmd * 2.55 * steerSign * speedYawBoost;
     state.yawVel += (targetYawVel - state.yawVel) * Math.min(1, dt * 11);
+
+    // Subtle natural body lean in turns on 4 wheels (NEVER forces 2-wheel balance on normal turns!)
+    const speedTurnLean = clamp(vFwd / 24, -0.4, 1.0);
+    rollTorque -= steerCmd * speedTurnLean * 5.8;
   } else {
-    // Mid-air nitro keeps upward hangtime while letting steering trim yaw
     if (wantNitro) {
       fx += fwdX * 4.5;
       fz += fwdZ * 4.5;
@@ -351,30 +361,27 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     state.yawVel += (-steerCmd * 1.35 - state.yawVel) * Math.min(1, dt * 3.5);
   }
 
-  // --- Signature Feature: Rear Wheelie & Front-Wheel Moonwalk / Stoppie Balance! ---
+  // --- Pure Skill-Based Direct Balance Torque (ZERO Auto-Lock!) ---
   const sens = clamp(balanceSensitivity, 0.5, 1.8) * spec.balanceCtrl;
-  const centerSurfPre = sampleArenaSurface(state.x, state.z);
-  const nearGround = anyGrounded || state.y < centerSurfPre.height + 2.65;
 
-  if (anyGrounded || nearGround) {
-    if (Math.abs(pitchCmd) > 0.08) {
-      // Target sweet-spot balance angle: ~52° rear wheelie (+0.92) or ~52° front moonwalk (-0.92)
-      const targetBalPitch = pitchCmd * 1.12;
-      pitchTorque += (targetBalPitch - state.pitch) * 34.0 * sens;
-      pitchTorque -= state.pitchVel * 6.2;
-    } else if (effThrottle < 0.25 && effBrake < 0.25 && Math.abs(state.pitch) < 0.45) {
-      pitchTorque -= state.pitch * 5.0 + state.pitchVel * 4.2;
+  if (anyGrounded) {
+    // Direct pitch control (Q/E): lifts smoothly off 4 wheels; human-friendly ~46° balance zone, or capota if held!
+    pitchTorque += pitchCmd * 22.5 * sens;
+    pitchTorque -= state.pitchVel * (state.rearGrounded !== state.frontGrounded ? 5.2 : 4.2);
+
+    // Direct lateral roll control (J/L) + bicycle steering control when up on 2 side wheels!
+    rollTorque += rollCmd * 23.0 * sens;
+    if (leftGrounded !== rightGrounded) {
+      const bikeCtrl = clamp(Math.abs(vFwd) / 10, 0.4, 1.35) * steerCmd * (vFwd < -1 ? -1 : 1);
+      rollTorque -= bikeCtrl * 12.5 * sens;
+      rollTorque -= state.rollVel * 5.2;
     } else {
-      pitchTorque -= state.pitchVel * 4.2;
+      rollTorque -= state.rollVel * 4.5;
     }
-
-    // Stabilize roll cleanly so turns lean playfully without flipping sideways unintentionally
-    const targetRoll = -steerCmd * clamp(vFwd / 24, 0, 0.16);
-    rollTorque += (targetRoll - state.roll) * 18.0 - state.rollVel * 5.2;
   } else {
-    // High airborne: full crisp backflip / frontflip rotation!
-    pitchTorque += pitchCmd * 14.5 * sens - state.pitchVel * 1.4;
-    rollTorque += (-state.roll * 6.0) - state.rollVel * 3.0;
+    // High airborne or resting/rocking upside down on roof
+    pitchTorque += pitchCmd * 15.0 * sens - state.pitchVel * 1.4;
+    rollTorque += rollCmd * 15.0 * sens - state.rollVel * 1.4;
   }
 
   // Integrate linear & angular motion
@@ -385,7 +392,7 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   state.vz *= 1 - 0.04 * dt;
 
   state.pitchVel = clamp(state.pitchVel + pitchTorque * dt, -7.8, 7.8);
-  state.rollVel = clamp(state.rollVel + rollTorque * dt, -5.0, 5.0);
+  state.rollVel = clamp(state.rollVel + rollTorque * dt, -6.8, 6.8);
 
   state.x += state.vx * dt;
   state.y += state.vy * dt;
@@ -393,17 +400,6 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   state.yaw += state.yawVel * dt;
   state.pitch += state.pitchVel * dt;
   state.roll += state.rollVel * dt;
-
-  // Prevent accidental flat-ground over-rotation when balancing on front/rear tires
-  if (nearGround && state.airTime < 0.25) {
-    if (state.pitch > 1.24) {
-      state.pitch = 1.24;
-      if (state.pitchVel > 0) state.pitchVel = 0;
-    } else if (state.pitch < -1.24) {
-      state.pitch = -1.24;
-      if (state.pitchVel < 0) state.pitchVel = 0;
-    }
-  }
 
   // Keep inside stadium arena walls cleanly with soft rebound
   const wallLimX = ARENA_HALF_W - 2.6;
@@ -423,15 +419,39 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     if (state.vz < 0) state.vz = -state.vz * 0.35;
   }
 
-  // Floor safety clamp (never sink through arena dirt)
+  // Floor / Roof collision (supports genuine capotamento / scraping upside down on roll-cage!)
   const centerSurf = sampleArenaSurface(state.x, state.z);
   const minHullY = centerSurf.height + 1.05;
+  const curPitchN = normAngle(state.pitch);
+  const curRollN = normAngle(state.roll);
+
   if (state.y < minHullY) {
     state.y = minHullY;
-    if (state.vy < 0) state.vy = -state.vy * 0.25;
+    if (state.vy < 0) state.vy = -state.vy * 0.22;
   }
 
-  // Chassis secondary spring-bounce heave (gives juicy visible suspension weight on landing & throttle!)
+  const roofGrounded = state.y <= minHullY + 0.22 && (Math.abs(curPitchN) > 1.52 || Math.abs(curRollN) > 1.52);
+
+  if (roofGrounded) {
+    state.vx *= Math.max(0, 1 - 2.8 * dt);
+    state.vz *= Math.max(0, 1 - 2.8 * dt);
+    state.pitchVel *= Math.max(0, 1 - 4.5 * dt);
+    state.rollVel *= Math.max(0, 1 - 4.5 * dt);
+    state.yawVel *= Math.max(0, 1 - 3.5 * dt);
+    if (Math.hypot(state.vx, state.vz) > 3.5 && Math.random() < 0.35) {
+      state.particles.push({
+        x: state.x + (Math.random() - 0.5) * 1.5,
+        y: centerSurf.height + 0.2,
+        z: state.z + (Math.random() - 0.5) * 1.5,
+        vx: (Math.random() - 0.5) * 5,
+        vy: 1.5 + Math.random() * 3,
+        vz: (Math.random() - 0.5) * 5,
+        kind: 'spark',
+      });
+    }
+  }
+
+  // Chassis secondary spring-bounce heave
   const avgComp = (state.cornerComp[0] + state.cornerComp[1] + state.cornerComp[2] + state.cornerComp[3]) * 0.25;
   const targetHeave = -clamp(avgComp - 0.15, -0.25, 0.55) * 0.36;
   state.chassisHeaveVel += ((targetHeave - state.chassisHeave) * 115 - state.chassisHeaveVel * 8.2) * dt;
@@ -442,14 +462,14 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   if (anyGrounded) {
     state.wheelSpin += (vFwd / wheelR) * dt;
   } else {
-    state.wheelSpin += ((effThrottle * 24 + (wantNitro ? 10 : 2)) * dt);
+    state.wheelSpin += (effThrottle * 24 + (wantNitro ? 10 : 2)) * dt;
   }
   const targetRpm = state.airborne
     ? Math.max(0.25, effThrottle * 0.98)
     : clamp(0.14 + speedHoriz / 26 + effThrottle * 0.35, 0.14, 1.15);
   state.rpmRatio += (targetRpm - state.rpmRatio) * Math.min(1, dt * 8);
 
-  // --- Stunt Scoring: Air Flips, Landings, Wheelies, Front Moonwalks, Car Crushes & Rings! ---
+  // --- Stunt Scoring: Air Flips, Landings, Wheelies, Front Moonwalks, Side 2-Wheel Ski, Car Crushes & Rings! ---
   const awardPoints = (pts, kind, label, tone = 'amber') => {
     const total = Math.round(pts * state.comboMult);
     state.score += total;
@@ -501,15 +521,28 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     state.airTime = 0;
   }
 
-  // Wheelie (Rear Tires) & Moonwalk/Stoppie (Front Tires) Detection!
-  const pitchDeg = normAngle(state.pitch) * (180 / Math.PI);
+  // Wheelie (Rear Tires), Moonwalk (Front Tires) & Lateral 2-Wheel Ski Detection!
+  const pitchNorm = normAngle(state.pitch);
+  const rollNorm = normAngle(state.roll);
+  const pitchDeg = pitchNorm * (180 / Math.PI);
+  const rollDeg = rollNorm * (180 / Math.PI);
   const slopeDeg = (avgSlope || 0) * 35;
-  const isRearWheelie = state.rearGrounded && !state.frontGrounded && pitchDeg > 18 + slopeDeg * 0.3 && Math.abs(normAngle(state.pitch)) < 1.48;
-  const isFrontMoonwalk = state.frontGrounded && !state.rearGrounded && pitchDeg < -(18 + slopeDeg * 0.3) && Math.abs(normAngle(state.pitch)) < 1.48;
+
+  const isRearWheelie =
+    state.rearGrounded && !state.frontGrounded && pitchDeg > 16 + slopeDeg * 0.3 && Math.abs(pitchNorm) < 1.5;
+  const isFrontMoonwalk =
+    state.frontGrounded && !state.rearGrounded && pitchDeg < -(16 + slopeDeg * 0.3) && Math.abs(pitchNorm) < 1.5;
+  const isSideSki =
+    leftGrounded !== rightGrounded &&
+    !isRearWheelie &&
+    !isFrontMoonwalk &&
+    Math.abs(rollDeg) > 18 + slopeDeg * 0.3 &&
+    Math.abs(rollNorm) < 1.5;
 
   if (isRearWheelie) {
     state.wheelieActive = true;
     state.moonwalkActive = false;
+    state.sideSkiActive = false;
     state.wheelieTime += dt;
     state.score += Math.round(dt * 180 * state.comboMult);
     if (state.lastBalanceMode === -1) {
@@ -523,6 +556,7 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
   } else if (isFrontMoonwalk) {
     state.moonwalkActive = true;
     state.wheelieActive = false;
+    state.sideSkiActive = false;
     state.moonwalkTime += dt;
     state.score += Math.round(dt * 210 * state.comboMult);
     if (state.lastBalanceMode === 1) {
@@ -533,11 +567,23 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     if (state.moonwalkTime > 1.0 && Math.floor(state.moonwalkTime) > Math.floor(state.moonwalkTime - dt)) {
       awardPoints(260, 'trick', `Invertida / Moonwalk ${Math.floor(state.moonwalkTime)}s!`, 'cyan');
     }
+  } else if (isSideSki) {
+    state.sideSkiActive = true;
+    state.wheelieActive = false;
+    state.moonwalkActive = false;
+    state.sideSkiTime += dt;
+    state.score += Math.round(dt * 230 * state.comboMult);
+    state.lastBalanceMode = 2;
+    if (state.sideSkiTime > 0.9 && Math.floor(state.sideSkiTime) > Math.floor(state.sideSkiTime - dt)) {
+      awardPoints(280, 'trick', `2 Rodas Lateral ${Math.floor(state.sideSkiTime)}s!`, 'green');
+    }
   } else {
     state.wheelieActive = false;
     state.moonwalkActive = false;
+    state.sideSkiActive = false;
     state.wheelieTime = 0;
     state.moonwalkTime = 0;
+    state.sideSkiTime = 0;
     if (anyGrounded) state.lastBalanceMode = 0;
   }
 
@@ -586,10 +632,23 @@ export function stepTruckPhysics(state, input, dt, events, balanceSensitivity = 
     }
   }
 
-  // Auto-upright helper if truck stays turtle-upside-down on its roof
-  if (anyGrounded && (Math.abs(normAngle(state.pitch)) > 1.85 || Math.abs(normAngle(state.roll)) > 1.7)) {
+  // Capotamento detection (real rollover state — player stays capotado until rocking back or pressing R!)
+  const isUpsideDown = roofGrounded && (Math.abs(pitchNorm) > 1.65 || Math.abs(rollNorm) > 1.65);
+  state.capotado = isUpsideDown;
+  if (isUpsideDown && !state.wasCapotado) {
+    state.wasCapotado = true;
+    state.comboMult = 1;
+    if (!isPreview) {
+      events.push({ kind: 'crush', label: 'CAPOTOU! (R p/ Desvirar)', points: 0, tone: 'amber' });
+    }
+  } else if (!isUpsideDown && anyGrounded && Math.abs(pitchNorm) < 0.8 && Math.abs(rollNorm) < 0.8) {
+    state.wasCapotado = false;
+  }
+
+  // Only auto-reset in background AI preview if stuck on roof; human players rock back or press R!
+  if (isUpsideDown) {
     state.upsideDownTimer += dt;
-    if (state.upsideDownTimer > 0.75) {
+    if (isPreview && state.upsideDownTimer > 2.0) {
       resetTruckPose(state);
     }
   } else {

@@ -475,7 +475,7 @@ window.addEventListener(
 );
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-const extInput = { throttle: 0, brake: 0, steer: 0, pitch: 0, nitro: false };
+const extInput = { throttle: 0, brake: 0, steer: 0, pitch: 0, roll: 0, nitro: false };
 
 // Bind On-Screen Touch Buttons cleanly with PointerCapture
 function bindTouchHold(el, field, valOn, valOff) {
@@ -540,6 +540,7 @@ if (window.Peer) {
             extInput.brake = Number(msg.brake) || 0;
             extInput.steer = Number(msg.steer) || 0;
             extInput.pitch = Number(msg.pitch) || 0;
+            extInput.roll = Number(msg.roll) || 0;
             extInput.nitro = Boolean(msg.nitro);
           } else if (msg.type === 'action') {
             if (msg.action === 'camera') camCycleBtn?.click();
@@ -554,7 +555,7 @@ if (window.Peer) {
       });
       conn.on('close', () => {
         if (peerStatusEl) peerStatusEl.textContent = 'Controle QR pronto';
-        Object.assign(extInput, { throttle: 0, brake: 0, steer: 0, pitch: 0, nitro: false });
+        Object.assign(extInput, { throttle: 0, brake: 0, steer: 0, pitch: 0, roll: 0, nitro: false });
       });
     });
   } catch {
@@ -647,6 +648,7 @@ function tick() {
     const kbBrake = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
     const kbSteer = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     const kbPitch = (keys.has('KeyQ') || keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyE') || keys.has('KeyX') ? 1 : 0);
+    const kbRoll = (keys.has('KeyJ') ? 1 : 0) - (keys.has('KeyL') ? 1 : 0);
     const kbNitro = keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight');
 
     const input = isRunningDemo
@@ -656,6 +658,7 @@ function tick() {
           brake: Math.max(kbBrake, extInput.brake),
           steer: Math.abs(extInput.steer) > 0.06 ? extInput.steer : kbSteer,
           pitch: Math.abs(extInput.pitch) > 0.06 ? extInput.pitch : kbPitch,
+          roll: Math.abs(extInput.roll) > 0.06 ? extInput.roll : kbRoll,
           nitro: kbNitro || extInput.nitro,
         };
 
@@ -832,12 +835,19 @@ function tick() {
       }
     }
     if (balancePillEl) {
-      const deg = Math.round(Math.abs(((physics.pitch * 180) / Math.PI) % 360));
-      if (physics.wheelieActive) {
-        balancePillEl.textContent = `EMPINADA TRASEIRA · ${deg}°`;
+      const pDeg = Math.round(Math.abs(((physics.pitch * 180) / Math.PI) % 360));
+      const rDeg = Math.round(Math.abs(((physics.roll * 180) / Math.PI) % 360));
+      if (physics.capotado) {
+        balancePillEl.textContent = 'CAPOTADO! APERTE R PARA DESVIRAR';
+        balancePillEl.className = 'balance-pill rear';
+      } else if (physics.wheelieActive) {
+        balancePillEl.textContent = `EMPINADA TRASEIRA · ${pDeg}°`;
         balancePillEl.className = 'balance-pill rear';
       } else if (physics.moonwalkActive) {
-        balancePillEl.textContent = `INVERTIDA FRENTE · ${deg}°`;
+        balancePillEl.textContent = `INVERTIDA FRENTE · ${pDeg}°`;
+        balancePillEl.className = 'balance-pill front';
+      } else if (physics.sideSkiActive) {
+        balancePillEl.textContent = `2 RODAS LATERAL · ${rDeg}°`;
         balancePillEl.className = 'balance-pill front';
       } else {
         balancePillEl.className = 'balance-pill hidden';
